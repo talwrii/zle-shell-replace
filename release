@@ -1,0 +1,28 @@
+#!/bin/bash
+set -o errexit
+set -o nounset
+set -o pipefail
+
+# SSH ControlMaster setup
+CONTROL_PATH="/tmp/ssh-release-%r@%h:%p"
+echo "🔐 Establishing SSH connection to GitHub..."
+ssh -o ControlMaster=yes -o ControlPath="$CONTROL_PATH" -o ControlPersist=300 -fN git@github.com
+export GIT_SSH_COMMAND="ssh -o ControlPath=$CONTROL_PATH"
+
+# Fail if there are any modified files
+if ! git diff-index --quiet HEAD --; then
+    echo "Error: You have uncommitted changes to tracked files"
+    git status --short
+    ssh -o ControlPath="$CONTROL_PATH" -O exit git@github.com 2>/dev/null || true
+    exit 1
+fi
+
+git push
+
+VERSION=$(cat version)
+git tag "$VERSION"
+git push --tags
+
+# Close ControlMaster
+ssh -o ControlPath="$CONTROL_PATH" -O exit git@github.com 2>/dev/null || true
+echo "✅ Released version $VERSION"
